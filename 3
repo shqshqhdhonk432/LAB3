@@ -1,0 +1,192 @@
+#include <iostream>
+#include <vector>
+#include <string>
+#include <memory>
+#include <algorithm>
+#include <stdexcept>
+#include <unordered_set>
+
+class TariffException : public std::exception {
+private:
+    std::string message;
+public:
+    explicit TariffException(const std::string& msg) : message(msg) {}
+    const char* what() const noexcept override {
+        return message.c_str();
+    }
+};
+
+class PricingStrategy {
+public:
+    virtual ~PricingStrategy() = default;
+    virtual double calculatePrice(double basePrice) const = 0;
+};
+
+class StandardPricing : public PricingStrategy {
+public:
+    double calculatePrice(double basePrice) const override {
+        return basePrice;
+    }
+};
+
+class DiscountPricing : public PricingStrategy {
+private:
+    double discount;
+public:
+    explicit DiscountPricing(double discountPercent) {
+        if (discountPercent < 0 || discountPercent > 100) {
+            throw TariffException("Discount must be between 0 and 100%");
+        }
+        discount = discountPercent;
+    }
+
+    double calculatePrice(double basePrice) const override {
+        return basePrice * (1.0 - discount / 100.0);
+    }
+};
+
+class Tariff {
+private:
+    std::string destination;
+    double basePrice;
+    std::unique_ptr<PricingStrategy> strategy;
+
+public:
+    Tariff(const std::string& dest, double price, std::unique_ptr<PricingStrategy> strat)
+        : destination(dest), basePrice(price), strategy(std::move(strat)) {
+        if (dest.empty()) {
+            throw TariffException("Destination cannot be empty");
+        }
+        if (price < 0) {
+            throw TariffException("Base price cannot be negative");
+        }
+    }
+
+    const std::string& getDestination() const { return destination; }
+    double getBasePrice() const { return basePrice; }
+    double getFinalPrice() const { return strategy->calculatePrice(basePrice); }
+
+    bool operator<(const Tariff& other) const {
+        return getFinalPrice() < other.getFinalPrice();
+    }
+};
+
+class Airport {
+private:
+    std::vector<Tariff> tariffs;
+    std::unordered_set<std::string> destinations;
+
+public:
+    void addTariff(const std::string& destination, double basePrice, std::unique_ptr<PricingStrategy> strategy) {
+        if (destinations.count(destination)) {
+            throw TariffException("Tariff for destination '" + destination + "' already exists");
+        }
+        tariffs.emplace_back(destination, basePrice, std::move(strategy));
+        destinations.insert(destination);
+    }
+
+    std::string findMaxPriceDestination() const {
+        if (tariffs.empty()) {
+            throw TariffException("Tariff list is empty");
+        }
+        return std::max_element(tariffs.begin(), tariffs.end())->getDestination();
+    }
+
+    void showAllTariffs() const {
+        if (tariffs.empty()) {
+            std::cout << "No tariffs available.\n";
+            return;
+        }
+        std::cout << "\n=== Tariff List ===\n";
+        for (const auto& t : tariffs) {
+            std::cout << "Destination: " << t.getDestination()
+                << ", Base Price: " << t.getBasePrice()
+                << ", Final Price: " << t.getFinalPrice() << "\n";
+        }
+    }
+};
+
+void showMenu() {
+    std::cout << "\n=== Airport Management System ===\n";
+    std::cout << "1. Add Tariff\n";
+    std::cout << "2. Show All Tariffs\n";
+    std::cout << "3. Find Destination with Maximum Price\n";
+    std::cout << "0. Exit\n";
+}
+
+int getIntInput(const std::string& prompt) {
+    int value;
+    while (true) {
+        std::cout << prompt;
+        if (std::cin >> value) {
+            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+            return value;
+        }
+        else {
+            std::cin.clear();
+            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+            std::cout << "Invalid input. Please enter an integer.\n";
+        }
+    }
+}
+
+std::string getStringInput(const std::string& prompt) {
+    std::cout << prompt;
+    std::string input;
+    std::getline(std::cin, input);
+    return input;
+}
+
+int main() {
+    Airport airport;
+    std::cout << "Welcome to the Airport Management System!\n";
+
+    int choice;
+    do {
+        showMenu();
+        choice = getIntInput("Select action: ");
+
+        try {
+            switch (choice) {
+            case 1: {
+                std::string dest = getStringInput("Enter destination: ");
+                double price = getIntInput("Enter base price: ");
+                int hasDiscount = getIntInput("Apply discount? (0 - no, 1 - yes): ");
+                std::unique_ptr<PricingStrategy> strategy;
+                if (hasDiscount == 1) {
+                    double discount = getIntInput("Enter discount percentage: ");
+                    strategy = std::make_unique<DiscountPricing>(discount);
+                }
+                else {
+                    strategy = std::make_unique<StandardPricing>();
+                }
+                airport.addTariff(dest, price, std::move(strategy));
+                std::cout << "Tariff added successfully.\n";
+                break;
+            }
+            case 2:
+                airport.showAllTariffs();
+                break;
+            case 3: {
+                std::string maxDest = airport.findMaxPriceDestination();
+                std::cout << "Destination with maximum price: " << maxDest << "\n";
+                break;
+            }
+            case 0:
+                std::cout << "Exiting system.\n";
+                break;
+            default:
+                std::cout << "Invalid choice. Try again.\n";
+            }
+        }
+        catch (const TariffException& e) {
+            std::cerr << "Error: " << e.what() << "\n";
+        }
+        catch (const std::exception& e) {
+            std::cerr << "Unexpected error: " << e.what() << "\n";
+        }
+
+    } while (choice != 0);
+
+    return 0;
+}
